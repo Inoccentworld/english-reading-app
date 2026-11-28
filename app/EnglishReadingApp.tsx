@@ -2003,21 +2003,37 @@ export default function EnglishReadingApp() {
     const line = viewport.querySelector<HTMLElement>(`[data-reader-line-id="${lineId}"]`);
     const measured = line ? measureReaderAnchor(viewport, line, before.key) : null;
     // Browser scroll anchoring during a reflow is not a new user preference.
-    if (measured && !readerAnchorLayoutChanged(before, measured)) readerPositionAnchorRef.current = measured;
+    if (measured && !readerAnchorLayoutChanged(before, measured)) {
+      readerPositionAnchorRef.current = measured;
+      return true;
+    }
+    return false;
   });
   useLayoutEffect(() => {
     if (currentView !== "reader") return;
     const viewport = document.querySelector<HTMLElement>("[data-reader-scroll]");
     if (!viewport) return;
-    const rememberScroll = () => rememberManualReaderScroll();
-    viewport.addEventListener("scroll", rememberScroll, { passive: true });
     let frame = 0;
     let deferred = false;
+    const rememberScroll = () => {
+      if (!rememberManualReaderScroll()) return;
+      // A deliberate scroll replaces any correction queued before/during it.
+      // Releasing the scrollbar or a touch gesture must not replay that work.
+      cancelAnimationFrame(frame);
+      deferred = false;
+    };
+    viewport.addEventListener("scroll", rememberScroll, { passive: true });
     const reveal = () => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => { deferred = revealReaderPosition() === false; });
     };
     const resume = () => { if (deferred) reveal(); };
+    const revealSelection = () => {
+      const selection = window.getSelection();
+      // Clicking/scrolling can collapse the native selection. That is not a
+      // layout change and must not pull the reader back to the playback line.
+      if (selection?.rangeCount && !selection.isCollapsed && viewport.contains(selection.getRangeAt(0).commonAncestorContainer)) reveal();
+    };
     const observer = new ResizeObserver(reveal);
     const observe = () => {
       observer.disconnect();
@@ -2045,26 +2061,24 @@ export default function EnglishReadingApp() {
     };
     root?.addEventListener("transitionend", transitionEnd as EventListener);
     window.addEventListener("resize", reveal);
-    document.addEventListener("selectionchange", reveal);
+    document.addEventListener("selectionchange", revealSelection);
     window.addEventListener("pointerup", resume);
     window.addEventListener("pointercancel", resume);
     window.addEventListener("touchend", resume);
     window.addEventListener("touchcancel", resume);
     window.visualViewport?.addEventListener("resize", reveal);
-    window.visualViewport?.addEventListener("scroll", reveal);
     reveal();
     return () => {
       cancelAnimationFrame(frame); observer.disconnect(); mutations.disconnect();
       viewport.removeEventListener("scroll", rememberScroll);
       root?.removeEventListener("transitionend", transitionEnd as EventListener);
       window.removeEventListener("resize", reveal);
-      document.removeEventListener("selectionchange", reveal);
+      document.removeEventListener("selectionchange", revealSelection);
       window.removeEventListener("pointerup", resume);
       window.removeEventListener("pointercancel", resume);
       window.removeEventListener("touchend", resume);
       window.removeEventListener("touchcancel", resume);
       window.visualViewport?.removeEventListener("resize", reveal);
-      window.visualViewport?.removeEventListener("scroll", reveal);
     };
   }, [currentView, isSelectionPanelOpen, hasReaderSidePanel, readerPanelsHeight, readerControlsHeight, dockedPlayerHeight, selectedLineId, selectedText, showVocabularyForm, expandedSearchId, activeReaderPanel, readerSideWidth, readerTextSize, selectedUnit]);
   useEffect(() => {
