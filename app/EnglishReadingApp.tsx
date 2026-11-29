@@ -1513,6 +1513,19 @@ export default function EnglishReadingApp() {
     return visible;
   };
 
+  const openVocabularyForm = (text = selectedText, lineId = selectedLineId) => {
+    if (showVocabularyForm || !text.trim() || lineId === null) return;
+    setSelectedText(text);
+    setSelectedLineId(lineId);
+    setIsSelectionPanelOpen(true);
+    setNewVocabularyWord(text);
+    setSelectedMeaning("");
+    setVocabularySelectionTarget("meaning");
+    setShowVocabularyForm(true);
+    window.getSelection()?.removeAllRanges();
+    lastNativeSelectionRef.current = "";
+  };
+
   useEffect(() => {
     const handlePlaybackShortcut = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
@@ -1525,6 +1538,31 @@ export default function EnglishReadingApp() {
         return;
       }
 
+      if (event.key.toLowerCase() === "a") {
+        if (event.repeat || showVocabularyForm) return;
+        const selection = window.getSelection();
+        if (selection?.rangeCount && !selection.isCollapsed && selection.toString().trim()) {
+          const elementOf = (node: Node | null) => node instanceof Element ? node : node?.parentElement;
+          const start = elementOf(selection.anchorNode)?.closest<HTMLElement>(READER_SELECTION_SELECTOR);
+          const end = elementOf(selection.focusNode)?.closest<HTMLElement>(READER_SELECTION_SELECTOR);
+          if (!start || !end) return;
+          const sourceOf = (element: HTMLElement) => element.dataset.selectionAiLine !== undefined ? "ai" : element.dataset.selectionDictionaryLine !== undefined ? "dictionary" : "script";
+          const source = sourceOf(start);
+          if (source !== sourceOf(end) || (source !== "script" && start !== end)) return;
+          const lineId = Number(start.dataset.selectionLine ?? start.dataset.selectionAiLine ?? start.dataset.selectionDictionaryLine);
+          if (!Number.isFinite(lineId)) return;
+          syncScriptSelectionHighlight(selection);
+          const script = getScriptSelection(selection);
+          if (script) scriptSelectionRangeRef.current = script.range;
+          else scriptSelectionRangeRef.current = null;
+          event.preventDefault();
+          openVocabularyForm(script?.text ?? selection.toString().trim(), lineId);
+        } else if (isSelectionPanelOpen && selectedText && selectedLineId !== null) {
+          event.preventDefault();
+          openVocabularyForm();
+        }
+        return;
+      }
       if (event.key.toLowerCase() === "c") {
         event.preventDefault();
         if (event.repeat) return;
@@ -4347,14 +4385,9 @@ export default function EnglishReadingApp() {
                       </h3>
                       {selectedText && !showVocabularyForm && (
                         <button
-                          onClick={() => {
-                            setNewVocabularyWord(selectedText);
-                            setSelectedMeaning("");
-                            setVocabularySelectionTarget("meaning");
-                            setShowVocabularyForm(true);
-                            window.getSelection()?.removeAllRanges();
-                            lastNativeSelectionRef.current = "";
-                          }}
+                          onClick={() => openVocabularyForm()}
+                          title="単語帳に追加（A）"
+                          aria-keyshortcuts="a"
                           className="rounded bg-blue-600 px-3 py-1.5 text-xs text-white hover:bg-blue-700"
                         >
                           単語帳に追加
