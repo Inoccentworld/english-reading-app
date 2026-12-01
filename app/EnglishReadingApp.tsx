@@ -2946,6 +2946,7 @@ export default function EnglishReadingApp() {
   };
 
   const startVocabularyEdit = (item: VocabularyType, field: "word" | "meaning" = "word") => {
+    if (!canEdit) return;
     if (isSavingVocabulary) return;
     setVocabularyEditField(field);
     if (editingVocabulary?.id === item.id) return;
@@ -3576,7 +3577,7 @@ export default function EnglishReadingApp() {
                 onClick={(event) => event.stopPropagation()}
               >
                 {libraryContextMenu.type === "blank" ? <>
-                  <button className="block w-full px-3 py-2 text-left hover:bg-gray-100" onClick={() => { setShowFolderInput(true); setLibraryContextMenu(null); }}>新規フォルダー</button>
+                  {canEdit && <button className="block w-full px-3 py-2 text-left hover:bg-gray-100" onClick={() => { setShowFolderInput(true); setLibraryContextMenu(null); }}>新規フォルダー</button>}
                   {canEdit && <button className="block w-full px-3 py-2 text-left hover:bg-gray-100" onClick={() => { setNewUnitFolder(selectedFolder ?? ""); setCurrentView("add"); setLibraryContextMenu(null); }}>新規ユニット</button>}
                 </> : libraryContextMenu.type === "unit" ? (
                   <>
@@ -3591,6 +3592,7 @@ export default function EnglishReadingApp() {
                     >
                       開く
                     </button>
+                    {canEdit && (
                     <button
                       type="button"
                       onClick={() => {
@@ -3602,6 +3604,8 @@ export default function EnglishReadingApp() {
                     >
                       編集
                     </button>
+                    )}
+                    {canEdit && (
                     <button
                       type="button"
                       onClick={() => {
@@ -3612,6 +3616,8 @@ export default function EnglishReadingApp() {
                     >
                       名前を変更
                     </button>
+                    )}
+                    {canEdit && (
                     <button
                       type="button"
                       onClick={() => {
@@ -3622,6 +3628,7 @@ export default function EnglishReadingApp() {
                     >
                       削除
                     </button>
+                    )}
                   </>
                 ) : (
                   <>
@@ -3635,6 +3642,7 @@ export default function EnglishReadingApp() {
                     >
                       開く
                     </button>
+                    {canEdit && (
                     <button
                       type="button"
                       onClick={() => {
@@ -3645,6 +3653,8 @@ export default function EnglishReadingApp() {
                     >
                       名前を変更
                     </button>
+                    )}
+                    {canEdit && (
                     <button
                       type="button"
                       onClick={() => {
@@ -3658,6 +3668,7 @@ export default function EnglishReadingApp() {
                     >
                       削除
                     </button>
+                    )}
                   </>
                 )}
               </div>
@@ -4608,6 +4619,7 @@ export default function EnglishReadingApp() {
                           </label>
                         )}
                         <div onClick={clearVocabularyTargetOnBlankClick} className="flex flex-wrap gap-1.5 pl-[3.875rem]">
+                        {canEdit && (
                         <button
                           onClick={() => void registerVocabulary()}
                           disabled={isRegisteringVocabulary || !newVocabularyWord.trim() || !selectedMeaning.trim()}
@@ -4616,6 +4628,7 @@ export default function EnglishReadingApp() {
                         >
                           単語帳に登録
                         </button>
+                        )}
                         {selectedText && (
                           <button
                             type="button"
@@ -4744,22 +4757,26 @@ export default function EnglishReadingApp() {
                             <dt className="break-words font-medium text-gray-900">
                               {editingVocabulary?.id === item.id ? (
                                 <input aria-label="登録単語を編集" autoFocus={vocabularyEditField === "word"} value={editVocabularyWord} disabled={isSavingVocabulary} onChange={(event) => setEditVocabularyWord(event.target.value)} onKeyDown={handleVocabularyEditKeyDown} className="w-full rounded border border-blue-300 bg-white px-1.5 py-1" />
-                              ) : (
+                              ) : canEdit ? (
                                 <button type="button" onClick={() => startVocabularyEdit(item, "word")} title="クリックして編集" className="w-full break-words text-left hover:underline">{item.word}</button>
+                              ) : (
+                                <span className="block w-full break-words text-left">{item.word}</span>
                               )}
                             </dt>
                             <dd className="break-words text-gray-700">
                               {editingVocabulary?.id === item.id ? (
                                 <input aria-label="登録単語の意味を編集" autoFocus={vocabularyEditField === "meaning"} value={editVocabularyMeaning} disabled={isSavingVocabulary} onChange={(event) => setEditVocabularyMeaning(event.target.value)} onKeyDown={handleVocabularyEditKeyDown} className="w-full rounded border border-blue-300 bg-white px-1.5 py-1" />
-                              ) : (
+                              ) : canEdit ? (
                                 <button type="button" onClick={() => startVocabularyEdit(item, "meaning")} title="クリックして編集" className="w-full break-words text-left hover:underline">{item.meaning}</button>
+                              ) : (
+                                <span className="block w-full break-words text-left">{item.meaning}</span>
                               )}
                             </dd>
                             <div className="flex items-center gap-0.5">
                               {editingVocabulary?.id === item.id ? <>
                                 <button type="button" disabled={isSavingVocabulary} onClick={() => void saveVocabularyEdit()} aria-label="単語の変更を保存" title="保存（Enter）" className="rounded p-1 text-blue-600 hover:bg-blue-50 disabled:opacity-40"><Check size={16} /></button>
                                 <button type="button" disabled={isSavingVocabulary} onClick={() => cancelVocabularyEdit()} aria-label="単語の編集を取り消す" title="取り消し（Esc）" className="rounded p-1 text-gray-500 hover:bg-gray-100 disabled:opacity-40"><X size={16} /></button>
-                              </> : <button type="button" disabled={isSavingVocabulary} onClick={() => void deleteVocabulary(item)} aria-label={`${item.word}を削除`} title="削除" className="rounded p-1 text-gray-400 hover:bg-red-50 hover:text-red-600 disabled:opacity-40"><Trash2 size={16} /></button>}
+                              </> : canEdit ? <button type="button" disabled={isSavingVocabulary} onClick={() => void deleteVocabulary(item)} aria-label={`${item.word}を削除`} title="削除" className="rounded p-1 text-gray-400 hover:bg-red-50 hover:text-red-600 disabled:opacity-40"><Trash2 size={16} /></button> : null}
                             </div>
                           </div>
                         ))}
@@ -5017,7 +5034,7 @@ export default function EnglishReadingApp() {
                                   キャンセル
                                 </button>
                               </div>
-                            ) : (
+                            ) : canEdit ? (
                               <button
                                 onClick={(event) => {
                                   event.stopPropagation();
@@ -5030,9 +5047,9 @@ export default function EnglishReadingApp() {
                               >
                                 <MoreVertical size={18} />
                               </button>
-                            )}
+                            ) : null}
 
-                            {vocabularyMenuId === v.id && (
+                            {canEdit && vocabularyMenuId === v.id && (
                               <div
                                 className="absolute right-3 top-full z-20 w-28 rounded-md border border-gray-200 bg-white py-1 text-left shadow-lg"
                                 onClick={(event) => event.stopPropagation()}
