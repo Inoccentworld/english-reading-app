@@ -46,6 +46,7 @@ import {
   ChevronRight,
 } from "lucide-react";
 import { supabase } from "@/lib/supabaseClient";
+import type { User } from "@supabase/supabase-js";
 import {
   convertMfaAlignment,
   inspectAlignmentTiming,
@@ -555,6 +556,54 @@ export default function EnglishReadingApp() {
   const [currentView, setCurrentView] = useState<
     "list" | "add" | "edit" | "reader" | "vocabulary"
   >("list");
+
+  // === 認証（編集はログイン時のみ） ===
+  const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  useEffect(() => {
+    let mounted = true;
+    supabase.auth
+      .getSession()
+      .then(({ data }) => {
+        if (!mounted) return;
+        setCurrentUser(data.session?.user ?? null);
+        setAuthReady(true);
+      })
+      .catch(() => {
+        if (mounted) setAuthReady(true);
+      });
+    const { data: listener } = supabase.auth.onAuthStateChange(
+      (_event, session) => {
+        setCurrentUser(session?.user ?? null);
+        setAuthReady(true);
+      },
+    );
+    return () => {
+      mounted = false;
+      listener.subscription.unsubscribe();
+    };
+  }, []);
+  const canEdit = !!currentUser;
+  const signInWithGitHub = async () => {
+    await supabase.auth.signInWithOAuth({
+      provider: "github",
+      options: {
+        redirectTo: window.location.origin + window.location.pathname,
+      },
+    });
+  };
+  const signOut = async () => {
+    await supabase.auth.signOut();
+  };
+  useEffect(() => {
+    if (
+      authReady &&
+      !canEdit &&
+      (currentView === "add" || currentView === "edit")
+    ) {
+      setCurrentView("list");
+    }
+  }, [authReady, canEdit, currentView]);
   const [selectedFolder, setSelectedFolder] = useState<string | null>(null);
   const [isFolderSidebarCollapsed, setIsFolderSidebarCollapsed] = useState(false);
   const [focusedTreeFolderId, setFocusedTreeFolderId] = useState<string | null>(null);
@@ -928,6 +977,7 @@ export default function EnglishReadingApp() {
 
   // === フォルダー操作 ===
   const addFolder = async () => {
+    if (!canEdit) return;
     if (!newFolderName.trim()) return;
 
     const { error } = await supabase
@@ -958,6 +1008,7 @@ export default function EnglishReadingApp() {
   };
 
   const deleteFolder = async (id: string) => {
+    if (!canEdit) return;
     const descendantIds = new Set<string>([id]);
     let addedFolder = true;
     while (addedFolder) {
@@ -999,6 +1050,7 @@ export default function EnglishReadingApp() {
   };
 
   const renameFolder = async (folder: FolderType) => {
+    if (!canEdit) return;
     const name = window.prompt("新しいフォルダー名", folder.name)?.trim();
     if (!name || name === folder.name) return;
 
@@ -1356,6 +1408,7 @@ export default function EnglishReadingApp() {
   };
 
   const saveReaderTiming = async () => {
+    if (!canEdit) return;
     if (!selectedUnit) return;
     const alignment = localUnitMedia[selectedUnit.id]?.alignment;
     if (!alignment) return;
@@ -1530,6 +1583,7 @@ export default function EnglishReadingApp() {
   };
 
   const registerVocabulary = async () => {
+    if (!canEdit) return;
     if (vocabularyRegistrationPendingRef.current) return;
     const word = newVocabularyWord.trim();
     const meaning = selectedMeaning.trim();
@@ -1773,6 +1827,7 @@ export default function EnglishReadingApp() {
   };
 
   const addUnit = async () => {
+    if (!canEdit) return;
     const parsed = parseMultilineInput(
       newUnitEnglish,
       newUnitJapanese,
@@ -2392,6 +2447,7 @@ export default function EnglishReadingApp() {
   };
 
   const moveLibraryItem = async (targetFolderId: string | null) => {
+    if (!canEdit) return;
     clearDragNavigation();
     const dragged = draggedLibraryItem;
     setLibraryDropTarget(null);
@@ -2469,6 +2525,7 @@ export default function EnglishReadingApp() {
   };
 
   const saveLibraryRename = async () => {
+    if (!canEdit) return;
     if (!renamingLibraryItem) return;
     const name = renamingLibraryValue.trim();
     if (!name) {
@@ -2510,6 +2567,7 @@ export default function EnglishReadingApp() {
   };
 
   const deleteUnit = async (unit: UnitType) => {
+    if (!canEdit) return;
     if (!window.confirm(`「${unit.title}」を削除しますか？`)) return;
     const { error } = await supabase.from("units").delete().eq("id", unit.id);
     if (error) {
@@ -2829,6 +2887,7 @@ export default function EnglishReadingApp() {
       );
     });
   const startEditUnit = (unit: UnitType) => {
+    if (!canEdit) return;
     const media = localUnitMedia[unit.id];
     setEditingUnit(unit);
     setEditUnitTitle(unit.title);
@@ -2898,6 +2957,7 @@ export default function EnglishReadingApp() {
   };
 
   const saveVocabularyEdit = async () => {
+    if (!canEdit) return;
     if (!editingVocabulary || isSavingVocabulary) return;
     const word = editVocabularyWord.trim();
     const meaning = editVocabularyMeaning.trim();
@@ -2928,6 +2988,7 @@ export default function EnglishReadingApp() {
   };
 
   const deleteVocabulary = async (item: VocabularyType) => {
+    if (!canEdit) return;
     if (isSavingVocabulary) return;
     if (editingVocabulary?.id !== item.id && !cancelVocabularyEdit()) return;
     if (!window.confirm(`「${item.word}」を削除しますか？`)) return;
@@ -3015,6 +3076,7 @@ export default function EnglishReadingApp() {
   };
 
   const saveEditUnit = async () => {
+    if (!canEdit) return;
     if (!editingUnit) return;
     const parsed = parseMultilineInput(
       editUnitEnglish,
@@ -3115,6 +3177,30 @@ export default function EnglishReadingApp() {
       >
         {currentView !== "reader" && <div className={`flex shrink-0 justify-end items-center ${currentView === "list" || currentView === "vocabulary" ? "mb-1" : "mb-8"}`}>
 
+          {authReady &&
+            (currentUser ? (
+              <div className="flex items-center gap-2 px-2 pt-2">
+                <span className="max-w-[45vw] truncate text-xs text-gray-600">
+                  {currentUser.email ?? "ログイン中"}
+                </span>
+                <button
+                  onClick={() => void signOut()}
+                  className="border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-800 rounded-lg hover:bg-gray-50"
+                >
+                  ログアウト
+                </button>
+              </div>
+            ) : (
+              <div className="flex items-center gap-2 px-2 pt-2">
+                <button
+                  onClick={() => void signInWithGitHub()}
+                  className="border border-gray-800 bg-gray-900 px-3 py-1.5 text-sm font-medium text-white rounded-lg hover:bg-gray-700"
+                >
+                  GitHubでログイン（編集用）
+                </button>
+              </div>
+            ))}
+
           <nav aria-label="画面切り替え" className={`flex flex-wrap justify-end gap-2 ${currentView === "list" ? "px-2 pt-2" : ""}`}>
             <button
               onClick={() => {
@@ -3156,19 +3242,21 @@ export default function EnglishReadingApp() {
           <div className="space-y-1">
             <div className="flex items-center gap-1">
               <button title="フォルダー一覧を開閉" aria-label="フォルダー一覧を開閉" aria-expanded={!isFolderSidebarCollapsed} onClick={() => setIsFolderSidebarCollapsed((value) => !value)} className="rounded p-2 text-gray-600 hover:bg-white">{isFolderSidebarCollapsed ? <PanelLeftOpen size={20} /> : <PanelLeftClose size={20} />}</button>
-              <button title="新規フォルダー" aria-label="新規フォルダー" onClick={() => setShowFolderInput((value) => !value)} className="rounded p-2 text-gray-600 hover:bg-white"><FolderPlus size={20} /></button>
-              <button
-                onClick={() => {
-                  setNewUnitFolder(selectedFolder ?? "");
-                  setCurrentView("add");
-                }}
-                title="新規ユニット" aria-label="新規ユニット"
-                className="rounded p-2 text-gray-600 hover:bg-white"
-              >
-                <Plus size={20} />
-              </button>
+              {canEdit && <button title="新規フォルダー" aria-label="新規フォルダー" onClick={() => setShowFolderInput((value) => !value)} className="rounded p-2 text-gray-600 hover:bg-white"><FolderPlus size={20} /></button>}
+              {canEdit && (
+                <button
+                  onClick={() => {
+                    setNewUnitFolder(selectedFolder ?? "");
+                    setCurrentView("add");
+                  }}
+                  title="新規ユニット" aria-label="新規ユニット"
+                  className="rounded p-2 text-gray-600 hover:bg-white"
+                >
+                  <Plus size={20} />
+                </button>
+              )}
             </div>
-            {showFolderInput && <div className="flex gap-2">
+            {canEdit && showFolderInput && <div className="flex gap-2">
               <input autoFocus aria-label="新規フォルダー名" placeholder="フォルダー名" value={newFolderName} onChange={(e) => setNewFolderName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") void addFolder(); }} className="min-w-0 rounded border bg-white px-2 py-1 text-sm" />
               <button onClick={addFolder} className="rounded bg-blue-600 px-3 py-1 text-sm text-white">作成</button>
               <button onClick={() => setShowFolderInput(false)} aria-label="フォルダー作成をキャンセル"><X size={18} /></button>
@@ -3489,7 +3577,7 @@ export default function EnglishReadingApp() {
               >
                 {libraryContextMenu.type === "blank" ? <>
                   <button className="block w-full px-3 py-2 text-left hover:bg-gray-100" onClick={() => { setShowFolderInput(true); setLibraryContextMenu(null); }}>新規フォルダー</button>
-                  <button className="block w-full px-3 py-2 text-left hover:bg-gray-100" onClick={() => { setNewUnitFolder(selectedFolder ?? ""); setCurrentView("add"); setLibraryContextMenu(null); }}>新規ユニット</button>
+                  {canEdit && <button className="block w-full px-3 py-2 text-left hover:bg-gray-100" onClick={() => { setNewUnitFolder(selectedFolder ?? ""); setCurrentView("add"); setLibraryContextMenu(null); }}>新規ユニット</button>}
                 </> : libraryContextMenu.type === "unit" ? (
                   <>
                     <button
