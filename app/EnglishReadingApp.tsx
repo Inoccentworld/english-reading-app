@@ -633,6 +633,9 @@ export default function EnglishReadingApp() {
   const [selectedLineId, setSelectedLineId] = useState<number | null>(null);
   const [vocabularySelectionTarget, setVocabularySelectionTarget] = useState<"word" | "meaning" | null>(null);
   const [showVocabularyForm, setShowVocabularyForm] = useState(false);
+  const [isRegisteringVocabulary, setIsRegisteringVocabulary] = useState(false);
+  const vocabularyRegistrationPendingRef = useRef(false);
+  const vocabularyMeaningImeRef = useRef({ composing: false, endedAt: -Infinity });
   const [aiChats, setAiChats] = useState<AiChatSession[]>([]);
   const [expandedSearchId, setExpandedSearchId] = useState<string | null>(null);
   const [dictionarySearches, setDictionarySearches] = useState<DictionarySearch[]>([]);
@@ -1524,6 +1527,51 @@ export default function EnglishReadingApp() {
     setShowVocabularyForm(true);
     window.getSelection()?.removeAllRanges();
     lastNativeSelectionRef.current = "";
+  };
+
+  const registerVocabulary = async () => {
+    if (vocabularyRegistrationPendingRef.current) return;
+    const word = newVocabularyWord.trim();
+    const meaning = selectedMeaning.trim();
+    const currentUnit = selectedUnit;
+    if (!word || !meaning || !currentUnit) return;
+    vocabularyRegistrationPendingRef.current = true;
+    setIsRegisteringVocabulary(true);
+    try {
+      const { data, error } = await supabase.from("vocabulary").insert([{
+        word, meaning, unit_id: currentUnit.id, unit_title: currentUnit.title,
+      }]).select();
+      if (error) {
+        alert(`単語の追加に失敗: ${error.message}`);
+        return;
+      }
+      if (data?.[0]) {
+        setVocabulary(current => [...current, data[0]]);
+        setShowToast(true);
+        setTimeout(() => setShowToast(false), 2000);
+      }
+      setNewVocabularyWord("");
+      setSelectedMeaning("");
+      setVocabularySelectionTarget(null);
+      setShowVocabularyForm(false);
+      setSelectedText("");
+      setSelectedLineId(null);
+    } catch (error) {
+      alert(`単語の追加に失敗: ${error instanceof Error ? error.message : "通信エラー"}`);
+    } finally {
+      vocabularyRegistrationPendingRef.current = false;
+      setIsRegisteringVocabulary(false);
+    }
+  };
+
+  const handleVocabularyMeaningKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (event.key !== "Enter" || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+    const ime = vocabularyMeaningImeRef.current;
+    // Some browsers emit compositionend before the confirming keydown. The
+    // keyCode fallback and short post-composition guard cover that ordering.
+    if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229 || ime.composing || performance.now() - ime.endedAt < 50) return;
+    event.preventDefault();
+    if (!event.repeat) void registerVocabulary();
   };
 
   useEffect(() => {
@@ -4456,6 +4504,11 @@ export default function EnglishReadingApp() {
                               type="text"
                               aria-label="意味"
                               value={selectedMeaning}
+                              onCompositionStart={() => { vocabularyMeaningImeRef.current = { composing: true, endedAt: -Infinity }; }}
+                              onCompositionEnd={() => { vocabularyMeaningImeRef.current = { composing: false, endedAt: performance.now() }; }}
+                              onKeyDown={handleVocabularyMeaningKeyDown}
+                              onKeyUp={event => { if (event.key === "Enter") vocabularyMeaningImeRef.current.endedAt = -Infinity; }}
+                              onBlur={() => { vocabularyMeaningImeRef.current = { composing: false, endedAt: -Infinity }; }}
                               onFocus={() => setVocabularySelectionTarget("meaning")}
                               onClick={() => setVocabularySelectionTarget("meaning")}
                               onChange={(event) =>
@@ -4468,48 +4521,9 @@ export default function EnglishReadingApp() {
                         )}
                         <div onClick={clearVocabularyTargetOnBlankClick} className="flex flex-wrap gap-1.5 pl-[3.875rem]">
                         <button
-                          onClick={async () => {
-                            const word = newVocabularyWord.trim();
-                            const meaning = selectedMeaning.trim();
-                            if (!word || !meaning) {
-                              alert("見出し語と意味を入力してください");
-                              return;
-                            }
-
-                            const currentUnit = selectedUnit;
-                            if (!currentUnit) return;
-                            const newVocab = {
-                              word,
-                              meaning,
-                              unit_id: currentUnit.id,
-                              unit_title: currentUnit.title,
-                            };
-
-                            const { data, error } = await supabase
-                              .from("vocabulary")
-                              .insert([newVocab])
-                              .select();
-                            if (error) {
-                              alert(`単語の追加に失敗: ${error.message}`);
-                              return;
-                            }
-                            if (data) {
-                              setVocabulary([...vocabulary, data[0]]);
-                              setShowToast(true);
-                              setTimeout(() => setShowToast(false), 2000);
-                            }
-
-                            setNewVocabularyWord("");
-                            setSelectedMeaning("");
-                            setVocabularySelectionTarget(null);
-                            setShowVocabularyForm(false);
-                            setSelectedText("");
-                            setSelectedLineId(null);
-                          }}
-                          disabled={
-                            (!newVocabularyWord.trim() ||
-                              !selectedMeaning.trim())
-                          }
+                          onClick={() => void registerVocabulary()}
+                          disabled={isRegisteringVocabulary || !newVocabularyWord.trim() || !selectedMeaning.trim()}
+                          title="単語帳に登録（意味の入力欄でEnter）"
                           className="rounded bg-blue-600 px-3 py-1.5 text-xs text-white hover:bg-blue-700 disabled:bg-gray-400"
                         >
                           単語帳に登録
