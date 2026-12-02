@@ -2828,6 +2828,7 @@ export default function EnglishReadingApp() {
                 {units.filter((unit) => unit.folder_id === folder.id).length}
               </span>
             </button>
+            {canEdit && (
             <button
               type="button"
               onClick={(event) => {
@@ -2841,8 +2842,9 @@ export default function EnglishReadingApp() {
             >
               <MoreVertical size={15} />
             </button>
+            )}
 
-            {folderMenuId === folder.id && (
+            {canEdit && folderMenuId === folder.id && (
               <div
                 className="absolute right-0 top-full z-30 w-40 rounded-md border border-gray-200 bg-white py-1 shadow-lg"
                 onClick={(event) => event.stopPropagation()}
