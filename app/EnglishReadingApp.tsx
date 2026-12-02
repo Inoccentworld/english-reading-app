@@ -44,6 +44,9 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  CircleUserRound,
+  LogIn,
+  LogOut,
 } from "lucide-react";
 import { supabase } from "@/lib/supabaseClient";
 import type { User } from "@supabase/supabase-js";
@@ -584,6 +587,11 @@ export default function EnglishReadingApp() {
     };
   }, []);
   const canEdit = !!currentUser;
+  const [showAccountMenu, setShowAccountMenu] = useState(false);
+  const accountName =
+    (currentUser?.user_metadata?.user_name as string | undefined) ??
+    currentUser?.email ??
+    "ログイン中";
   const signInWithGitHub = async () => {
     await supabase.auth.signInWithOAuth({
       provider: "github",
@@ -3178,29 +3186,61 @@ export default function EnglishReadingApp() {
       >
         {currentView !== "reader" && <div className={`flex shrink-0 justify-end items-center ${currentView === "list" || currentView === "vocabulary" ? "mb-1" : "mb-8"}`}>
 
-          {authReady &&
-            (currentUser ? (
-              <div className="flex items-center gap-2 px-2 pt-2">
-                <span className="max-w-[45vw] truncate text-xs text-gray-600">
-                  {currentUser.email ?? "ログイン中"}
-                </span>
-                <button
-                  onClick={() => void signOut()}
-                  className="border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-800 rounded-lg hover:bg-gray-50"
-                >
-                  ログアウト
-                </button>
-              </div>
-            ) : (
-              <div className="flex items-center gap-2 px-2 pt-2">
-                <button
-                  onClick={() => void signInWithGitHub()}
-                  className="border border-gray-800 bg-gray-900 px-3 py-1.5 text-sm font-medium text-white rounded-lg hover:bg-gray-700"
-                >
-                  GitHubでログイン（編集用）
-                </button>
-              </div>
-            ))}
+          {authReady && (
+            <div className="relative px-2 pt-2">
+              <button
+                onClick={() => setShowAccountMenu((value) => !value)}
+                aria-label="アカウントメニュー"
+                aria-expanded={showAccountMenu}
+                className="flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-gray-700 hover:bg-white/70"
+              >
+                <CircleUserRound size={22} />
+                {currentUser && (
+                  <span className="max-w-[30vw] truncate text-xs text-gray-600">
+                    {accountName}
+                  </span>
+                )}
+              </button>
+              {showAccountMenu && (
+                <>
+                  <div
+                    className="fixed inset-0 z-40"
+                    onClick={() => setShowAccountMenu(false)}
+                  />
+                  <div className="absolute right-2 top-full z-50 mt-1 w-56 rounded-md border border-gray-200 bg-white py-1 text-sm shadow-xl">
+                    {currentUser ? (
+                      <>
+                        <div className="truncate px-3 py-2 text-xs text-gray-500">
+                          {currentUser.email ?? accountName}
+                        </div>
+                        <button
+                          onClick={() => {
+                            setShowAccountMenu(false);
+                            void signOut();
+                          }}
+                          className="flex w-full items-center gap-2 px-3 py-2 text-left text-gray-800 hover:bg-gray-100"
+                        >
+                          <LogOut size={16} />
+                          ログアウト
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        onClick={() => {
+                          setShowAccountMenu(false);
+                          void signInWithGitHub();
+                        }}
+                        className="flex w-full items-center gap-2 px-3 py-2 text-left text-gray-800 hover:bg-gray-100"
+                      >
+                        <LogIn size={16} />
+                        GitHubでログイン（編集用）
+                      </button>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
+          )}
 
           <nav aria-label="画面切り替え" className={`flex flex-wrap justify-end gap-2 ${currentView === "list" ? "px-2 pt-2" : ""}`}>
             <button
