@@ -50,6 +50,7 @@ import {
 } from "lucide-react";
 import { supabase } from "@/lib/supabaseClient";
 import type { User } from "@supabase/supabase-js";
+import { downloadAudioFile } from "@/lib/downloadAudio";
 import {
   convertMfaAlignment,
   inspectAlignmentTiming,
@@ -123,7 +124,7 @@ const UNIT_MEDIA_BUCKET = "unit-media";
 
 const MediaFields = ({ audioName, audioUrl, alignmentName, alignment, error,
   uploadAudio, onUploadAudio, onAudio, onAlignment, onRemoveAudio, onRemoveAlignment,
-  duration, onDuration,
+  duration, onDuration, allowAudioDownload = false,
 }: {
   audioName: string; audioUrl: string; alignmentName: string;
   alignment: UnitAlignment | null; error: string;
@@ -132,7 +133,25 @@ const MediaFields = ({ audioName, audioUrl, alignmentName, alignment, error,
   onAlignment: (file: File | null) => void;
   onRemoveAudio: () => void; onRemoveAlignment: () => void;
   duration?: number; onDuration: (value: number | undefined) => void;
+  allowAudioDownload?: boolean;
 }) => {
+  const [isDownloading, setIsDownloading] = useState(false);
+  const [downloadError, setDownloadError] = useState("");
+  const downloadPendingRef = useRef(false);
+  const handleDownload = async () => {
+    if (!audioUrl || downloadPendingRef.current) return;
+    downloadPendingRef.current = true;
+    setIsDownloading(true);
+    setDownloadError("");
+    try {
+      await downloadAudioFile(audioUrl, audioName);
+    } catch (error) {
+      setDownloadError(`ダウンロードできませんでした。${error instanceof Error ? error.message : "もう一度お試しください。"}`);
+    } finally {
+      downloadPendingRef.current = false;
+      setIsDownloading(false);
+    }
+  };
   const warnings = alignment ? inspectAlignmentTiming(alignment, duration) : [];
   return <div className="space-y-1.5 rounded-lg border border-gray-200 p-2.5">
     <h3 className="text-xs font-semibold text-gray-700">音声同期</h3>
@@ -155,6 +174,12 @@ const MediaFields = ({ audioName, audioUrl, alignmentName, alignment, error,
             }} />
         </label>
         <span className="min-w-0 flex-1 truncate text-gray-600" title={name}>{name || "未選択"}</span>
+        {kind === "audio" && allowAudioDownload && audioUrl && <button type="button"
+          onClick={() => void handleDownload()} disabled={isDownloading}
+          aria-label="音声をダウンロード" title="表示中の音声を端末に保存"
+          className="shrink-0 rounded border border-blue-200 px-2 py-1 text-blue-700 hover:bg-blue-50 disabled:opacity-50">
+          {isDownloading ? "取得中…" : "ダウンロード"}
+        </button>}
         {name && <button type="button" className="shrink-0 text-red-500 hover:text-red-700"
           onClick={kind === "audio" ? onRemoveAudio : onRemoveAlignment}>削除</button>}
       </div>;
@@ -172,6 +197,7 @@ const MediaFields = ({ audioName, audioUrl, alignmentName, alignment, error,
       <p>文字の対応数は、音声との同期精度を保証するものではありません。</p>
     </div>}
     {error && <p className="text-xs text-red-600">{error}</p>}
+    {downloadError && <p role="alert" className="text-xs text-red-600">{downloadError}</p>}
   </div>;
 };
 
@@ -4027,6 +4053,7 @@ export default function EnglishReadingApp() {
               <div className="order-1">
                 <MediaFields
                   audioName={editAudioName} audioUrl={editAudioUrl}
+                  allowAudioDownload
                   alignmentName={editAlignmentName} alignment={editAlignment}
                   error={editMediaError} uploadAudio={editUploadAudio}
                   onUploadAudio={editAudioFile ? (value) => {
