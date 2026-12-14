@@ -828,8 +828,8 @@ export default function EnglishReadingApp() {
   const [loopTimedLineId, setLoopTimedLineId] = useState<number | null>(null);
   const [activeTimedLineId, setActiveTimedLineId] = useState<number | null>(null);
   const [activeTimedWordIndex, setActiveTimedWordIndex] = useState<number | null>(null);
-  const [followPlayback, setFollowPlayback] = useState(true);
-  const manualFollowPausedRef = useRef(false);
+  const [isBrowsingAway, setIsBrowsingAway] = useState(false);
+  const isBrowsingAwayRef = useRef(false);
   const manualScrollIntentUntilRef = useRef(0);
   const ignoreSavedReaderSelectionRef = useRef(false);
   const [playbackReturnDirection, setPlaybackReturnDirection] = useState<"up" | "down" | null>(null);
@@ -2144,7 +2144,7 @@ export default function EnglishReadingApp() {
     const line = activeTimedLineId === null ? null : viewport?.querySelector<HTMLElement>(`[data-reader-line-id="${activeTimedLineId}"]`);
     const word = activeTimedWordIndex === null ? null : line?.querySelector<HTMLElement>(`[data-reader-word-index="${activeTimedWordIndex}"]`);
     const target = word ?? line;
-    if (followPlayback || !viewport || !target || !selectedUnit || !localUnitMedia[selectedUnit.id]?.audioUrl) {
+    if (!isBrowsingAway || !viewport || !target || !selectedUnit || !localUnitMedia[selectedUnit.id]?.audioUrl) {
       setPlaybackReturnDirection(null); return;
     }
     const bounds = target.getBoundingClientRect(), visible = viewport.getBoundingClientRect();
@@ -2157,18 +2157,18 @@ export default function EnglishReadingApp() {
     const line = activeTimedLineId === null ? null : viewport?.querySelector<HTMLElement>(`[data-reader-line-id="${activeTimedLineId}"]`);
     if (!viewport || !line) {
       manualScrollIntentUntilRef.current = 0;
-      manualFollowPausedRef.current = false;
-      setFollowPlayback(true);
+      isBrowsingAwayRef.current = false;
+      setIsBrowsingAway(false);
       setPlaybackReturnDirection(null);
       return;
     }
     const word = activeTimedWordIndex === null ? null : line.querySelector<HTMLElement>(`[data-reader-word-index="${activeTimedWordIndex}"]`);
     manualScrollIntentUntilRef.current = 0;
-    manualFollowPausedRef.current = false;
+    isBrowsingAwayRef.current = false;
     ignoreSavedReaderSelectionRef.current = true;
     window.getSelection()?.removeAllRanges();
     readerPositionAnchorRef.current = null;
-    setFollowPlayback(true);
+    setIsBrowsingAway(false);
     setPlaybackReturnDirection(null);
     revealScriptSelection(viewport, null, line.getBoundingClientRect().height <= viewport.clientHeight - 24 ? line : word ?? line, true);
   };
@@ -2184,8 +2184,7 @@ export default function EnglishReadingApp() {
     const selecting = Boolean(liveRange || (!ignoreSavedReaderSelectionRef.current && isSelectionPanelOpen && selectedText && selectedLineId !== null));
     // An actual selection wins even when playback advances. Manual scrolling is
     // left alone: only playback changes and layout/selection events call this.
-    if (playbackChanged && !selecting && !followPlayback) return;
-    if (manualFollowPausedRef.current && (playbackChanged || !selecting)) return;
+    if (isBrowsingAwayRef.current && (playbackChanged || !selecting)) return;
     const lineId = selecting ? selectedLineId : activeTimedLineId;
     const line = lineId === null ? null : viewport.querySelector<HTMLElement>(`[data-reader-line-id="${lineId}"]`);
     const word = !selecting && activeTimedWordIndex !== null
@@ -2208,7 +2207,7 @@ export default function EnglishReadingApp() {
   });
   useEffect(() => {
     if (currentView === "reader") { revealReaderPosition(true); updatePlaybackReturnDirection(); }
-  }, [currentView, activeTimedLineId, activeTimedWordIndex, followPlayback]);
+  }, [currentView, activeTimedLineId, activeTimedWordIndex, isBrowsingAway]);
   const rememberManualReaderScroll = useEffectEvent(() => {
     const viewport = document.querySelector<HTMLElement>("[data-reader-scroll]");
     const before = readerPositionAnchorRef.current;
@@ -2232,8 +2231,8 @@ export default function EnglishReadingApp() {
     const rememberScroll = () => {
       const manual = rememberManualReaderScroll();
       if (manual && performance.now() < manualScrollIntentUntilRef.current) {
-        manualFollowPausedRef.current = true;
-        setFollowPlayback(false);
+        isBrowsingAwayRef.current = true;
+        setIsBrowsingAway(true);
       }
       updatePlaybackReturnDirection();
       if (!manual) return;
@@ -2250,8 +2249,8 @@ export default function EnglishReadingApp() {
     const markScrollIntent = () => { manualScrollIntentUntilRef.current = performance.now() + 2000; };
     const pauseForManualScroll = () => {
       markScrollIntent();
-      manualFollowPausedRef.current = true;
-      setFollowPlayback(false);
+      isBrowsingAwayRef.current = true;
+      setIsBrowsingAway(true);
       cancelAnimationFrame(frame);
       deferred = false;
     };
@@ -2629,8 +2628,8 @@ export default function EnglishReadingApp() {
     setSelectedUnit(unit);
     setShowAllJapanese(false);
     setShowAllPhonetic(false);
-    setFollowPlayback(true);
-    manualFollowPausedRef.current = false;
+    setIsBrowsingAway(false);
+    isBrowsingAwayRef.current = false;
     manualScrollIntentUntilRef.current = 0;
     ignoreSavedReaderSelectionRef.current = false;
     setPlaybackReturnDirection(null);
@@ -4526,11 +4525,11 @@ export default function EnglishReadingApp() {
                     <select value={playbackRate} onChange={event => { const rate = Number(event.target.value); setPlaybackRate(rate); if (audioRef.current) audioRef.current.playbackRate = rate; }} aria-label="再生速度" title="再生速度" className="rounded border border-gray-200 bg-white px-1 py-0.5 text-xs text-gray-600">
                       {PLAYBACK_RATES.map(rate => <option key={rate} value={rate}>{rate}×</option>)}
                     </select>
-                    <button type="button" onClick={() => {
-                      if (!followPlayback) { returnToPlayback(); return; }
-                      manualFollowPausedRef.current = true;
-                      setFollowPlayback(false);
-                    }} title={followPlayback ? "再生位置への追従を停止" : "再生位置に戻って追従を再開"} aria-pressed={followPlayback} className={`rounded px-2 py-0.5 text-xs ${followPlayback ? "bg-blue-100 text-blue-700" : "border border-gray-200 text-gray-500"}`}>追従</button>
+                    <span data-reader-follow-state={isBrowsingAway ? "browsing" : "following"}
+                      title={isBrowsingAway ? "別の箇所を閲覧中です。「再生位置へ」で自動追従に戻ります" : "再生位置に自動で追従します"}
+                      className={`rounded px-2 py-0.5 text-xs ${isBrowsingAway ? "bg-gray-100 text-gray-600" : "bg-blue-100 text-blue-700"}`}>
+                      {isBrowsingAway ? "別の箇所を閲覧中" : "自動追従"}
+                    </span>
                   </>}
                   header={!timingEditing && localUnitMedia[selectedUnit.id].alignment && <button type="button" className="rounded px-2 py-0.5 text-xs text-gray-500 hover:bg-gray-100" onClick={() => {
                     timingOriginalRef.current = localUnitMedia[selectedUnit.id].alignment;
