@@ -829,6 +829,10 @@ export default function EnglishReadingApp() {
   const [activeTimedLineId, setActiveTimedLineId] = useState<number | null>(null);
   const [activeTimedWordIndex, setActiveTimedWordIndex] = useState<number | null>(null);
   const [followPlayback, setFollowPlayback] = useState(true);
+  const manualFollowPausedRef = useRef(false);
+  const manualScrollIntentUntilRef = useRef(0);
+  const ignoreSavedReaderSelectionRef = useRef(false);
+  const [playbackReturnDirection, setPlaybackReturnDirection] = useState<"up" | "down" | null>(null);
   const scrubbingPreviewRef = useRef(false);
   const [generatingUnitField, setGeneratingUnitField] = useState<
     "translation" | "phonetic" | "both" | null
@@ -1954,6 +1958,7 @@ export default function EnglishReadingApp() {
   };
 
   const applySelectedText = (text: string, lineId?: number) => {
+    ignoreSavedReaderSelectionRef.current = false;
     // Search follows the latest selection, independently of the vocabulary draft.
     setSelectedText(text);
     if (lineId !== undefined) setSelectedLineId(lineId);
@@ -2134,6 +2139,39 @@ export default function EnglishReadingApp() {
   const lastNativeSelectionRef = useRef("");
   const scriptSelectionRangeRef = useRef<Range | null>(null);
   const readerPositionAnchorRef = useRef<ReaderAnchor | null>(null);
+  const updatePlaybackReturnDirection = useEffectEvent(() => {
+    const viewport = document.querySelector<HTMLElement>("[data-reader-scroll]");
+    const line = activeTimedLineId === null ? null : viewport?.querySelector<HTMLElement>(`[data-reader-line-id="${activeTimedLineId}"]`);
+    const word = activeTimedWordIndex === null ? null : line?.querySelector<HTMLElement>(`[data-reader-word-index="${activeTimedWordIndex}"]`);
+    const target = word ?? line;
+    if (followPlayback || !viewport || !target || !selectedUnit || !localUnitMedia[selectedUnit.id]?.audioUrl) {
+      setPlaybackReturnDirection(null); return;
+    }
+    const bounds = target.getBoundingClientRect(), visible = viewport.getBoundingClientRect();
+    const top = Math.max(visible.top, window.visualViewport?.offsetTop ?? 0) + 8;
+    const bottom = Math.min(visible.bottom, (window.visualViewport?.offsetTop ?? 0) + (window.visualViewport?.height ?? window.innerHeight)) - 8;
+    setPlaybackReturnDirection(bounds.bottom <= top ? "up" : bounds.top >= bottom ? "down" : null);
+  });
+  const returnToPlayback = () => {
+    const viewport = document.querySelector<HTMLElement>("[data-reader-scroll]");
+    const line = activeTimedLineId === null ? null : viewport?.querySelector<HTMLElement>(`[data-reader-line-id="${activeTimedLineId}"]`);
+    if (!viewport || !line) {
+      manualScrollIntentUntilRef.current = 0;
+      manualFollowPausedRef.current = false;
+      setFollowPlayback(true);
+      setPlaybackReturnDirection(null);
+      return;
+    }
+    const word = activeTimedWordIndex === null ? null : line.querySelector<HTMLElement>(`[data-reader-word-index="${activeTimedWordIndex}"]`);
+    manualScrollIntentUntilRef.current = 0;
+    manualFollowPausedRef.current = false;
+    ignoreSavedReaderSelectionRef.current = true;
+    window.getSelection()?.removeAllRanges();
+    readerPositionAnchorRef.current = null;
+    setFollowPlayback(true);
+    setPlaybackReturnDirection(null);
+    revealScriptSelection(viewport, null, line.getBoundingClientRect().height <= viewport.clientHeight - 24 ? line : word ?? line, true);
+  };
   const revealReaderPosition = useEffectEvent((playbackChanged = false) => {
     if (isSelectingTextRef.current || selectionPointerIdsRef.current.size || selectionTouchCountRef.current) return false;
     const viewport = document.querySelector<HTMLElement>("[data-reader-scroll]");
@@ -2141,12 +2179,13 @@ export default function EnglishReadingApp() {
     const selection = window.getSelection();
     const liveRange = selection?.rangeCount && !selection.isCollapsed && viewport.contains(selection.getRangeAt(0).commonAncestorContainer)
       ? selection.getRangeAt(0) : null;
-    const savedRange = isSelectionPanelOpen && selectedText ? scriptSelectionRangeRef.current : null;
+    const savedRange = !ignoreSavedReaderSelectionRef.current && isSelectionPanelOpen && selectedText ? scriptSelectionRangeRef.current : null;
     const range = liveRange ?? savedRange;
-    const selecting = Boolean(liveRange || (isSelectionPanelOpen && selectedText && selectedLineId !== null));
+    const selecting = Boolean(liveRange || (!ignoreSavedReaderSelectionRef.current && isSelectionPanelOpen && selectedText && selectedLineId !== null));
     // An actual selection wins even when playback advances. Manual scrolling is
     // left alone: only playback changes and layout/selection events call this.
     if (playbackChanged && !selecting && !followPlayback) return;
+    if (manualFollowPausedRef.current && (playbackChanged || !selecting)) return;
     const lineId = selecting ? selectedLineId : activeTimedLineId;
     const line = lineId === null ? null : viewport.querySelector<HTMLElement>(`[data-reader-line-id="${lineId}"]`);
     const word = !selecting && activeTimedWordIndex !== null
@@ -2168,7 +2207,7 @@ export default function EnglishReadingApp() {
     return true;
   });
   useEffect(() => {
-    if (currentView === "reader") revealReaderPosition(true);
+    if (currentView === "reader") { revealReaderPosition(true); updatePlaybackReturnDirection(); }
   }, [currentView, activeTimedLineId, activeTimedWordIndex, followPlayback]);
   const rememberManualReaderScroll = useEffectEvent(() => {
     const viewport = document.querySelector<HTMLElement>("[data-reader-scroll]");
@@ -2191,7 +2230,13 @@ export default function EnglishReadingApp() {
     let frame = 0;
     let deferred = false;
     const rememberScroll = () => {
-      if (!rememberManualReaderScroll()) return;
+      const manual = rememberManualReaderScroll();
+      if (manual && performance.now() < manualScrollIntentUntilRef.current) {
+        manualFollowPausedRef.current = true;
+        setFollowPlayback(false);
+      }
+      updatePlaybackReturnDirection();
+      if (!manual) return;
       // A deliberate scroll replaces any correction queued before/during it.
       // Releasing the scrollbar or a touch gesture must not replay that work.
       cancelAnimationFrame(frame);
@@ -2200,8 +2245,39 @@ export default function EnglishReadingApp() {
     viewport.addEventListener("scroll", rememberScroll, { passive: true });
     const reveal = () => {
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => { deferred = revealReaderPosition() === false; });
+      frame = requestAnimationFrame(() => { deferred = revealReaderPosition() === false; updatePlaybackReturnDirection(); });
     };
+    const markScrollIntent = () => { manualScrollIntentUntilRef.current = performance.now() + 2000; };
+    const pauseForManualScroll = () => {
+      markScrollIntent();
+      manualFollowPausedRef.current = true;
+      setFollowPlayback(false);
+      cancelAnimationFrame(frame);
+      deferred = false;
+    };
+    const canScroll = (delta: number) => delta < 0 ? viewport.scrollTop > 0 : delta > 0 && viewport.scrollTop < viewport.scrollHeight - viewport.clientHeight - 1;
+    // Passive events may arrive after compositor scrolling reaches an edge, so
+    // checking scrollTop here can incorrectly discard a real wheel gesture.
+    const wheel = (event: WheelEvent) => { if (event.deltaY !== 0) pauseForManualScroll(); };
+    let touchY: number | null = null;
+    const touchStart = (event: TouchEvent) => { touchY = event.touches[0]?.clientY ?? null; markScrollIntent(); };
+    const touchMove = (event: TouchEvent) => {
+      const y = event.touches[0]?.clientY;
+      if (touchY !== null && y !== undefined && Math.abs(touchY - y) > 5) pauseForManualScroll();
+    };
+    const markKeyboardScroll = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (!target || !viewport.contains(target)) return;
+      if (target?.closest("input, textarea, select, [contenteditable='true']")) return;
+      if (target?.closest("[data-reader-panels], [data-reader-selection-controls], [data-audio-player]")) return;
+      if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End"].includes(event.key) &&
+        canScroll(["ArrowUp", "PageUp", "Home"].includes(event.key) ? -1 : 1)) pauseForManualScroll();
+    };
+    viewport.addEventListener("wheel", wheel, { passive: true });
+    viewport.addEventListener("touchstart", touchStart, { passive: true });
+    viewport.addEventListener("touchmove", touchMove, { passive: true });
+    viewport.addEventListener("pointerdown", markScrollIntent, { passive: true });
+    window.addEventListener("keydown", markKeyboardScroll);
     const resume = () => { if (deferred) reveal(); };
     const revealSelection = () => {
       const selection = window.getSelection();
@@ -2246,6 +2322,11 @@ export default function EnglishReadingApp() {
     return () => {
       cancelAnimationFrame(frame); observer.disconnect(); mutations.disconnect();
       viewport.removeEventListener("scroll", rememberScroll);
+      viewport.removeEventListener("wheel", wheel);
+      viewport.removeEventListener("touchstart", touchStart);
+      viewport.removeEventListener("touchmove", touchMove);
+      viewport.removeEventListener("pointerdown", markScrollIntent);
+      window.removeEventListener("keydown", markKeyboardScroll);
       root?.removeEventListener("transitionend", transitionEnd as EventListener);
       window.removeEventListener("resize", reveal);
       document.removeEventListener("selectionchange", revealSelection);
@@ -2549,6 +2630,10 @@ export default function EnglishReadingApp() {
     setShowAllJapanese(false);
     setShowAllPhonetic(false);
     setFollowPlayback(true);
+    manualFollowPausedRef.current = false;
+    manualScrollIntentUntilRef.current = 0;
+    ignoreSavedReaderSelectionRef.current = false;
+    setPlaybackReturnDirection(null);
     setCurrentView("reader");
   };
 
@@ -4130,6 +4215,7 @@ export default function EnglishReadingApp() {
             }`}
           >
             {shortcutNotice && <div key={shortcutNotice.id} role="status" aria-live="polite" aria-atomic="true" style={{ bottom: dockedPlayerHeight > 0 ? dockedPlayerHeight + 12 : 88 }} className="pointer-events-none fixed left-1/2 z-[90] -translate-x-1/2 rounded-xl bg-gray-800/60 px-4 py-2 text-sm font-medium text-white backdrop-blur-sm">{shortcutNotice.text}</div>}
+            <div className="relative flex min-h-0 flex-1 flex-col">
             <div data-reader-scroll data-reader-text-size={readerTextSize} style={{
               "--reader-script-font": readerTextSize === "large" ? "18px" : readerTextSize === "medium" ? "16px" : "14px",
               "--reader-ipa-font": readerTextSize === "large" ? "14px" : readerTextSize === "medium" ? "12px" : "11px",
@@ -4402,6 +4488,13 @@ export default function EnglishReadingApp() {
               })}
             </div>
 
+            {playbackReturnDirection && <div className={`pointer-events-none absolute inset-x-0 z-[60] flex justify-center ${playbackReturnDirection === "up" ? "top-2" : "bottom-2"}`}>
+              <button type="button" onClick={returnToPlayback} aria-label="再生位置へ戻って追従を再開"
+                className="pointer-events-auto rounded-full border border-blue-200 bg-white/95 px-4 py-2 text-sm font-medium text-blue-700 shadow-md backdrop-blur hover:bg-blue-50">
+                {playbackReturnDirection === "up" ? "↑ 再生位置へ" : "↓ 再生位置へ"}
+              </button>
+            </div>}
+            </div>
             {selectedUnit && localUnitMedia[selectedUnit.id]?.audioUrl && (
               <>
                 <audio
@@ -4433,7 +4526,11 @@ export default function EnglishReadingApp() {
                     <select value={playbackRate} onChange={event => { const rate = Number(event.target.value); setPlaybackRate(rate); if (audioRef.current) audioRef.current.playbackRate = rate; }} aria-label="再生速度" title="再生速度" className="rounded border border-gray-200 bg-white px-1 py-0.5 text-xs text-gray-600">
                       {PLAYBACK_RATES.map(rate => <option key={rate} value={rate}>{rate}×</option>)}
                     </select>
-                    <button type="button" onClick={() => setFollowPlayback(value => !value)} title={followPlayback ? "再生位置への追従を停止" : "再生位置に追従"} aria-pressed={followPlayback} className={`rounded px-2 py-0.5 text-xs ${followPlayback ? "bg-blue-100 text-blue-700" : "border border-gray-200 text-gray-500"}`}>追従</button>
+                    <button type="button" onClick={() => {
+                      if (!followPlayback) { returnToPlayback(); return; }
+                      manualFollowPausedRef.current = true;
+                      setFollowPlayback(false);
+                    }} title={followPlayback ? "再生位置への追従を停止" : "再生位置に戻って追従を再開"} aria-pressed={followPlayback} className={`rounded px-2 py-0.5 text-xs ${followPlayback ? "bg-blue-100 text-blue-700" : "border border-gray-200 text-gray-500"}`}>追従</button>
                   </>}
                   header={!timingEditing && localUnitMedia[selectedUnit.id].alignment && <button type="button" className="rounded px-2 py-0.5 text-xs text-gray-500 hover:bg-gray-100" onClick={() => {
                     timingOriginalRef.current = localUnitMedia[selectedUnit.id].alignment;
